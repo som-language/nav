@@ -1,0 +1,212 @@
+//! Finding a way (A* over a `Grid`) and walking it (`Follower`).
+
+/// A place in the open list: which cell, and what it is expected to cost in all.
+@Copy
+struct Entry {
+    total: f32
+    node: usize
+}
+
+/// A binary heap of `Entry`s, the cheapest first.
+struct Heap {
+    items: List<Entry>
+}
+
+impl Heap {
+    fn new() -> Heap = Heap { items: List::empty() }
+
+    fn push(&mut self, entry: Entry) {
+        .items.push(entry)
+        let mut at = .items.len - 1
+        while at > 0 {
+            let up = (at - 1) / 2
+            let a = .items.get(at) else break
+            let b = .items.get(up) else break
+            if a.total >= b.total { break }
+            .items.swap(at, up)
+            at = up
+        }
+    }
+
+    fn pop(&mut self) -> Entry? {
+        if .items.len == 0 { return none }
+        let last = .items.len - 1
+        .items.swap(0, last)
+        let top = .items.pop()?
+        let mut at = 0
+        loop {
+            let left = at * 2 + 1
+            let right = left + 1
+            let mut least = at
+            let mut best = (.items.get(at) else break).total
+            if left < .items.len {
+                let l = (.items.get(left) else break).total
+                if l < best { least = left; best = l }
+            }
+            if right < .items.len {
+                let r = (.items.get(right) else break).total
+                if r < best { least = right }
+            }
+            break if least == at
+            if at < .items.len && least < .items.len { .items.swap(at, least) }
+            at = least
+        }
+        top
+    }
+}
+
+/// How much more a metre of climbing costs than a metre along the floor.
+@const CLIMB: f32 = 2.0
+
+impl Grid {
+    /// The way from `from` to `to`: places to walk through, in order, the last `to` itself (on the floor of the cell it is in), none if there is no way, or `from` or `to` has no open cell within reach. A straight way where one is open (`sees`), else round what is in the way.
+    pub fn path(&self, from: Vec3, to: Vec3) -> List<Vec3>? {
+        let (si, sk) = .nearest_open(from)?
+        let (gi, gk) = .nearest_open(to)?
+        let cells = .cells_between(si, sk, gi, gk)?
+        let mut way: List<Vec3> = List::with_capacity(cells.len + 1)
+        for c in &cells { way.push(c) }
+        let mut goal = to
+        goal.y = .height(gi, gk)
+        // From where it is: the start is where it stands, not the middle of its cell.
+        let mut start = from
+        start.y = .height(si, sk)
+        .smoothed(start, &way, goal)
+    }
+
+    /// The middles of the open cells of the cheapest way from cell `si`, `sk` to cell `gi`, `gk` (not the first), A* with the straight distance to guess by, none if the goal can't be got to.
+    fn cells_between(&self, si: i32, sk: i32, gi: i32, gk: i32) -> List<Vec3>? {
+        let width = .width
+        return none if width == 0
+        let count = .width * .depth
+        let mut cost: List<f32> = List::with_capacity(count)
+        let mut came: List<i32> = List::with_capacity(count)
+        let mut done: List<bool> = List::with_capacity(count)
+        for _ in 0..count {
+            cost.push(1000000000.0)
+            came.push(-1)
+            done.push(false)
+        }
+        let start = (sk as usize) * .width + si as usize
+        let goal = (gk as usize) * .width + gi as usize
+        *(cost.get_mut(start)?) = 0.0
+        let mut open = Heap::new()
+        open.push(Entry { total: 0.0, node: start })
+        loop {
+            let now = open.pop() else break
+            let at = now.node
+            continue if *(done.get(at)?)
+            *(done.get_mut(at)?) = true
+            break if at == goal
+            let i = (at % width) as i32
+            let k = (at / width) as i32
+            let so_far = *(cost.get(at)?)
+            for dk in -1..2 {
+                for di in -1..2 {
+                    continue if di == 0 && dk == 0
+                    continue if !.can_go(i, k, di, dk)
+                    let ni = i + di
+                    let nk = k + dk
+                    let next = (nk as usize) * .width + ni as usize
+                    continue if *(done.get(next)?)
+                    let flat = if di != 0 && dk != 0 { 1.4142135 } else { 1.0 }
+                    let climb = (.height(ni, nk) - .height(i, k)).abs()
+                    let through = so_far + flat * .cell + climb * CLIMB
+                    if through < *(cost.get(next)?) {
+                        *(cost.get_mut(next)?) = through
+                        *(came.get_mut(next)?) = at as i32
+                        let gx = (gi - ni).abs() as f32
+                        let gz = (gk - nk).abs() as f32
+                        let guess = (gx * gx + gz * gz).sqrt() * .cell
+                        open.push(Entry { total: through + guess, node: next })
+                    }
+                }
+            }
+        }
+        return none if *(done.get(goal)?) == false
+        // Back from the goal.
+        let mut backwards: List<Vec3> = List::empty()
+        let mut at = goal as i32
+        while at >= 0 && at as usize != start {
+            let i = (at as usize % width) as i32
+            let k = (at as usize / width) as i32
+            backwards.push(.centre(i, k))
+            at = *(came.get(at as usize)?)
+        }
+        let mut forwards: List<Vec3> = List::with_capacity(backwards.len)
+        let mut n = backwards.len
+        while n > 0 {
+            n -= 1
+            forwards.push(*(backwards.get(n)?))
+        }
+        forwards
+    }
+
+    /// `way` (the middles of cells) from `start` to `goal` with the turns that aren't needed taken out: from each place, the farthest one of them that is in a straight line of open floor (`sees`), then on from there.
+    fn smoothed(&self, start: Vec3, way: &List<Vec3>, goal: Vec3) -> List<Vec3> {
+        let mut out: List<Vec3> = List::empty()
+        let mut at = start
+        let mut from = 0
+        while from < way.len {
+            // The farthest place on the way that can be seen from here.
+            let mut far = from
+            for n in from..way.len {
+                let p = way.get(n) else break
+                if .sees(at, *p) { far = n }
+            }
+            let p = way.get(far) else break
+            if far + 1 >= way.len && .sees(at, goal) { break }
+            out.push(*p)
+            at = *p
+            from = far + 1
+        }
+        out.push(goal)
+        out
+    }
+}
+
+/// How near a point of a path an agent has to be to have got there, in metres.
+@const REACHED: f32 = 0.35
+
+/// Walks a path: the place it is on its way to, and which way to go to get there.
+pub struct Follower {
+    way: List<Vec3>
+    next: usize
+}
+
+impl Follower {
+    /// A follower with nowhere to go.
+    pub fn idle() -> Follower = Follower { way: List::empty(), next: 0 }
+
+    /// Starts on `way`, from its first place.
+    pub fn go(&mut self, way: List<Vec3>) {
+        .way = way
+        .next = 0
+    }
+
+    /// Stops.
+    pub fn stop(&mut self) {
+        .way = List::empty()
+        .next = 0
+    }
+
+    /// Whether it has a place left to go to.
+    pub prop walking: bool = .next < .way.len
+
+    /// The last place of the path, if it has one.
+    pub fn destination(&self) -> Vec3? {
+        let last = .way.get(.way.len.max(1) - 1)?
+        *last
+    }
+
+    /// The way to go from `at` (a direction in the plane, length 1, or 0 if it has got there), taking the next place of the path when it is within `REACHED` of the one it has.
+    pub fn heading(&mut self, at: Vec3) -> Vec3 {
+        while .next < .way.len {
+            let p = .way.get(.next) else break
+            let off = vec3(p.x - at.x, 0.0, p.z - at.z)
+            if off.length > REACHED || (.next + 1 == .way.len && off.length > 0.1) { return off.normalized }
+            .next += 1
+        }
+        vec3(0.0, 0.0, 0.0)
+    }
+}

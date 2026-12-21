@@ -1,0 +1,4 @@
+Package {
+    name: "nav"
+    about: "Navigation: a grid of what an agent can stand on, built from a terrain, A* over it, and a path that is smoothed and followed"
+}

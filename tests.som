@@ -1,0 +1,84 @@
+// `som test packages/nav` runs these.
+
+/// A flat grid of 20 by 12 cells of a metre, for an agent of a metre (so a cell is a cell), the first cell at the origin.
+fn plain() -> Grid {
+    let agent = Agent { radius: 1.0, height: 1.8, step: 0.4 }
+    Grid::flat(vec3(0.0, 0.0, 0.0), 20, 12, 1.0, agent)
+}
+
+/// A wall across the grid at column `i`, but for a gap at row `gap`.
+fn wall(grid: &mut Grid, i: usize, gap: usize) {
+    for k in 0..12 {
+        if k != gap { grid.close(i, k) }
+    }
+}
+
+@test
+fn a_way_across_open_floor_is_a_straight_line() {
+    let grid = plain()
+    let way = grid.path(vec3(1.5, 0.0, 1.5), vec3(17.5, 0.0, 9.5)) else @fail "no way"
+    assert(way.len == 1, "just the goal, nothing to turn at")
+    let end = way.get(0) else @fail "empty"
+    assert((end.x - 17.5).abs() < 0.001 && (end.z - 9.5).abs() < 0.001, "to where it was asked")
+}
+
+@test
+fn a_way_round_a_wall_goes_through_its_gap() {
+    let mut grid = plain()
+    wall(&mut grid, 10, 9)
+    let way = grid.path(vec3(2.5, 0.0, 2.5), vec3(17.5, 0.0, 2.5)) else @fail "no way"
+    let mut through_gap = false
+    for p in &way {
+        if (p.x - 10.5).abs() < 1.6 && p.z > 8.0 { through_gap = true }
+    }
+    assert(through_gap, "it goes by the gap")
+    assert(way.len >= 2, "it turns on the way")
+    // No leg of it goes through the wall.
+    let mut at = vec3(2.5, 0.0, 2.5)
+    for p in &way {
+        assert(grid.sees(at, p), "each leg is open floor")
+        at = p
+    }
+}
+
+@test
+fn there_is_no_way_through_a_closed_wall() {
+    let mut grid = plain()
+    for k in 0..12 { grid.close(10, k) }
+    let way = grid.path(vec3(2.5, 0.0, 2.5), vec3(17.5, 0.0, 2.5))
+    assert(way == none, "none")
+}
+
+@test
+fn a_step_it_cannot_climb_is_not_a_way() {
+    let mut grid = plain()
+    for k in 0..12 { grid.raise(10, k, 1.0) }
+    assert(grid.path(vec3(2.5, 0.0, 2.5), vec3(17.5, 0.0, 2.5)) == none, "a step of a metre")
+    for k in 0..12 { grid.raise(10, k, 0.3) }
+    assert(grid.path(vec3(2.5, 0.0, 2.5), vec3(17.5, 0.0, 2.5)) != none, "a step of 30 centimetres")
+}
+
+@test
+fn a_goal_in_a_wall_is_taken_to_the_nearest_open_floor() {
+    let mut grid = plain()
+    grid.close(15, 5)
+    let way = grid.path(vec3(2.5, 0.0, 5.5), vec3(15.5, 0.0, 5.5)) else @fail "no way"
+    let end = way.get(way.len - 1) else @fail "empty"
+    assert((end.x - 15.5).abs() < 0.001, "to where it was asked, though a cell is closed there")
+}
+
+@test
+fn a_follower_heads_for_each_place_in_turn_and_stops_at_the_last() {
+    let mut f = Follower::idle()
+    assert(!f.walking, "nowhere to go")
+    let mut way: List<Vec3> = List::empty()
+    way.push(vec3(5.0, 0.0, 0.0))
+    way.push(vec3(5.0, 0.0, 5.0))
+    f.go(way)
+    let first = f.heading(vec3(0.0, 0.0, 0.0))
+    assert(first.x > 0.99, "east to the first place")
+    let second = f.heading(vec3(5.0, 0.0, 0.0))
+    assert(second.z > 0.99, "north to the second once the first is reached")
+    let done = f.heading(vec3(5.0, 0.0, 5.0))
+    assert(done.length == 0.0 && !f.walking, "it has got there")
+}

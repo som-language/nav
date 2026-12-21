@@ -1,0 +1,207 @@
+//! Navigation: where a walking agent can go, and the way there.
+//!
+//! - `Terrain`: what a world says of itself (`floor`, `clear`); a game implements it over its physics.
+//! - `Grid`: a floor over a rectangle cut into square cells, each open (an agent of a given size can stand there) or not, built by asking a `Terrain`.
+//! - `Grid::path`: A* from one place to another over the open cells, a short way round whatever is in the way, pulled straight where the floor allows.
+//! - `Follower`: walks a path, saying which way to go each frame.
+//!
+//! ```
+//! let grid = Grid::build(&world, vec3(-10.0, 0.0, -14.0), vec3(75.0, 0.0, 14.0), Agent::person())
+//! let way = grid.path(vec3(0.0, 0.0, 0.0), vec3(50.0, 0.0, 5.0))
+//! ```
+
+/// What a world says of itself, for a grid to be made of.
+pub trait Terrain {
+    /// How high the floor is at `x`, `z`, the highest surface under `top`, none if there is none.
+    pub fn floor(&self, x: f32, z: f32, top: f32) -> f32?
+
+    /// Whether an agent of `radius` and `height` with its feet at `at` is in the clear: nothing solid is in its way from `step` above its feet to its head. A low step doesn't count.
+    pub fn clear(&self, at: Vec3, radius: f32, height: f32, step: f32) -> bool
+}
+
+/// What walks: how big it is and how high a step it can take.
+@Copy
+pub struct Agent {
+    pub radius: f32
+    pub height: f32
+    /// The highest step it climbs, in metres: a floor that rises more than this from one cell to the next is not a way.
+    pub step: f32
+}
+
+impl Agent {
+    /// A person: 0.35 metres wide each way, 1.8 tall, climbing 0.4.
+    pub fn person() -> Agent = Agent { radius: 0.35, height: 1.8, step: 0.4 }
+}
+
+/// How high above the highest floor wanted a cell's floor is looked for from, in metres: the highest thing an agent is to stand on.
+@const TOP: f32 = 3.0
+
+/// How far from a place a cell is looked for that is open, as it is not itself (a place that is against a wall), in cells.
+@const NEAR: i32 = 4
+
+/// The floor over a rectangle, cut into square cells: for each, whether an agent can stand there (`open`) and how high its floor is.
+pub struct Grid {
+    pub agent: Agent
+    /// The corner with the lowest x and z, the width of a cell, and how many cells there are along x (`width`) and z (`depth`).
+    pub min_x: f32
+    pub min_z: f32
+    pub cell: f32
+    pub width: usize
+    pub depth: usize
+    heights: List<f32>
+    open: List<bool>
+}
+
+impl Grid {
+    /// The grid of `terrain` between the corners `low` and `high` (their y is not used) for `agent`, in cells of half the agent's width, so that one fits in a gap that is just its size.
+    pub fn build<T: Terrain>(terrain: &T, low: Vec3, high: Vec3, agent: Agent) -> Grid {
+        let cell = agent.radius
+        let width = (((high.x - low.x) / cell).ceil() as usize).max(1)
+        let depth = (((high.z - low.z) / cell).ceil() as usize).max(1)
+        let mut heights: List<f32> = List::with_capacity(width * depth)
+        let mut open: List<bool> = List::with_capacity(width * depth)
+        for k in 0..depth {
+            for i in 0..width {
+                let x = low.x + (i as f32 + 0.5) * cell
+                let z = low.z + (k as f32 + 0.5) * cell
+                let floor = terrain.floor(x, z, TOP)
+                if floor {
+                    heights.push(floor)
+                    open.push(terrain.clear(vec3(x, floor, z), agent.radius, agent.height, agent.step))
+                } else {
+                    heights.push(0.0)
+                    open.push(false)
+                }
+            }
+        }
+        Grid { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
+    }
+
+    /// A grid with every cell open at height 0, for trying things out.
+    pub fn flat(low: Vec3, width: usize, depth: usize, cell: f32, agent: Agent) -> Grid {
+        let mut heights: List<f32> = List::with_capacity(width * depth)
+        let mut open: List<bool> = List::with_capacity(width * depth)
+        for _ in 0..width * depth {
+            heights.push(0.0)
+            open.push(true)
+        }
+        Grid { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
+    }
+
+    /// Closes the cell `i`, `k` (to put a wall in a grid made flat).
+    pub fn close(&mut self, i: usize, k: usize) {
+        let at = .index(i as i32, k as i32) else return
+        let o = .open.get_mut(at) else return
+        *o = false
+    }
+
+    /// Sets the floor of the cell `i`, `k` to `height`.
+    pub fn raise(&mut self, i: usize, k: usize, height: f32) {
+        let at = .index(i as i32, k as i32) else return
+        let h = .heights.get_mut(at) else return
+        *h = height
+    }
+
+    /// Where the cell `i`, `k` is in the list of them, none if it is off the grid.
+    fn index(&self, i: i32, k: i32) -> usize? {
+        return none if i < 0 || k < 0 || i as usize >= .width || k as usize >= .depth
+        k as usize * .width + i as usize
+    }
+
+    /// Whether the cell `i`, `k` is on the grid and an agent can stand in it.
+    pub fn is_open(&self, i: i32, k: i32) -> bool {
+        let at = .index(i, k) else return false
+        *(.open.get(at) else return false)
+    }
+
+    /// How high the floor of cell `i`, `k` is, 0 off the grid.
+    pub fn height(&self, i: i32, k: i32) -> f32 {
+        let at = .index(i, k) else return 0.0
+        *(.heights.get(at) else return 0.0)
+    }
+
+    /// The cell `x`, `z` is in, which may be off the grid.
+    pub fn cell_of(&self, x: f32, z: f32) -> (i32, i32) = (
+        ((x - .min_x) / .cell).floor() as i32
+        ((z - .min_z) / .cell).floor() as i32
+    )
+
+    /// The middle of cell `i`, `k`, at the height of its floor.
+    pub fn centre(&self, i: i32, k: i32) -> Vec3 = vec3(
+        .min_x + (i as f32 + 0.5) * .cell
+        .height(i, k)
+        .min_z + (k as f32 + 0.5) * .cell
+    )
+
+    /// How many cells are open.
+    pub prop open_count: usize = .count_open()
+
+    fn count_open(&self) -> usize {
+        let mut n: usize = 0
+        for o in &.open { if o { n += 1 } }
+        n
+    }
+
+    /// The open cell nearest `at` (by the plane), looked for in rings around the one it is in, none if there is none within `NEAR` cells.
+    pub fn nearest_open(&self, at: Vec3) -> (i32, i32)? {
+        let (ci, ck) = .cell_of(at.x, at.z)
+        if .is_open(ci, ck) { return (ci, ck) }
+        let mut best: (i32, i32)? = none
+        let mut least: f32 = 1000000.0
+        for ring in 1..NEAR + 1 {
+            for dk in -ring..ring + 1 {
+                for di in -ring..ring + 1 {
+                    continue if di.abs() != ring && dk.abs() != ring
+                    continue if !.is_open(ci + di, ck + dk)
+                    let c = .centre(ci + di, ck + dk)
+                    let d = (c.x - at.x) * (c.x - at.x) + (c.z - at.z) * (c.z - at.z)
+                    if d < least {
+                        least = d
+                        best = (ci + di, ck + dk)
+                    }
+                }
+            }
+            return best if best
+        }
+        none
+    }
+
+    /// Whether an agent can go from cell `i`, `k` to the cell beside it by `di`, `dk` (each -1, 0 or 1): both are open, the step between them is one it can climb, and for a diagonal, both cells it passes between are open too, so it doesn't cut a corner.
+    fn can_go(&self, i: i32, k: i32, di: i32, dk: i32) -> bool {
+        return false if !.is_open(i, k) || !.is_open(i + di, k + dk)
+        let here = .height(i, k)
+        return false if (.height(i + di, k + dk) - here).abs() > .agent.step
+        if di != 0 && dk != 0 {
+            return false if !.is_open(i + di, k) || !.is_open(i, k + dk)
+            return false if (.height(i + di, k) - here).abs() > .agent.step
+                || (.height(i, k + dk) - here).abs() > .agent.step
+        }
+        true
+    }
+
+    /// Whether an agent walking the straight line from `a` to `b` stays on open cells with floor it can step along, which is when it needn't turn on the way.
+    pub fn sees(&self, a: Vec3, b: Vec3) -> bool {
+        let line = b - a
+        let flat = vec3(line.x, 0.0, line.z)
+        let length = flat.length
+        let steps = ((length / (.cell * 0.5)).ceil() as usize).max(1)
+        let mut last = .height_at(a.x, a.z)
+        for s in 0..steps + 1 {
+            let t = s as f32 / steps as f32
+            let x = a.x + line.x * t
+            let z = a.z + line.z * t
+            let (i, k) = .cell_of(x, z)
+            return false if !.is_open(i, k)
+            let h = .height(i, k)
+            return false if (h - last).abs() > .agent.step
+            last = h
+        }
+        true
+    }
+
+    /// The height of the floor of the cell `x`, `z` is in.
+    fn height_at(&self, x: f32, z: f32) -> f32 {
+        let (i, k) = .cell_of(x, z)
+        .height(i, k)
+    }
+}
