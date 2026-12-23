@@ -8,9 +8,7 @@ fn plain() -> Grid {
 
 /// A wall across the grid at column `i`, but for a gap at row `gap`.
 fn wall(grid: &mut Grid, i: usize, gap: usize) {
-    for k in 0..12 {
-        if k != gap { grid.close(i, k) }
-    }
+    for k in 0..12 if k != gap { grid.close(i, k) }
 }
 
 @test
@@ -18,7 +16,7 @@ fn a_way_across_open_floor_is_a_straight_line() {
     let grid = plain()
     let way = grid.path(vec3(1.5, 0.0, 1.5), vec3(17.5, 0.0, 9.5)) else @fail "no way"
     assert(way.len == 1, "just the goal, nothing to turn at")
-    let end = way.get(0) else @fail "empty"
+    let end = &way[0]
     assert((end.x - 17.5).abs() < 0.001 && (end.z - 9.5).abs() < 0.001, "to where it was asked")
 }
 
@@ -28,9 +26,7 @@ fn a_way_round_a_wall_goes_through_its_gap() {
     wall(&mut grid, 10, 9)
     let way = grid.path(vec3(2.5, 0.0, 2.5), vec3(17.5, 0.0, 2.5)) else @fail "no way"
     let mut through_gap = false
-    for p in &way {
-        if (p.x - 10.5).abs() < 1.6 && p.z > 8.0 { through_gap = true }
-    }
+    for p in &way if (p.x - 10.5).abs() < 1.6 && p.z > 8.0 { through_gap = true }
     assert(through_gap, "it goes by the gap")
     assert(way.len >= 2, "it turns on the way")
     // No leg of it goes through the wall.

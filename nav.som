@@ -138,14 +138,14 @@ impl Grid {
 
     fn count_open(&self) -> usize {
         let mut n: usize = 0
-        for o in &.open { if o { n += 1 } }
+        for o in &.open if o { n += 1 }
         n
     }
 
     /// The open cell nearest `at` (by the plane), looked for in rings around the one it is in, none if there is none within `NEAR` cells.
     pub fn nearest_open(&self, at: Vec3) -> (i32, i32)? {
         let (ci, ck) = .cell_of(at.x, at.z)
-        if .is_open(ci, ck) { return (ci, ck) }
+        return (ci, ck) if .is_open(ci, ck)
         let mut best: (i32, i32)? = none
         let mut least: f32 = 1000000.0
         for ring in 1..NEAR + 1 {

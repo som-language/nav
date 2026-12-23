@@ -20,16 +20,16 @@ impl Heap {
         let mut at = .items.len - 1
         while at > 0 {
             let up = (at - 1) / 2
-            let a = .items.get(at) else break
-            let b = .items.get(up) else break
-            if a.total >= b.total { break }
+            let a = &.items[at]
+            let b = &.items[up]
+            break if a.total >= b.total
             .items.swap(at, up)
             at = up
         }
     }
 
     fn pop(&mut self) -> Entry? {
-        if .items.len == 0 { return none }
+        return none if .items.len == 0
         let last = .items.len - 1
         .items.swap(0, last)
         let top = .items.pop()?
@@ -40,11 +40,11 @@ impl Heap {
             let mut least = at
             let mut best = (.items.get(at) else break).total
             if left < .items.len {
-                let l = (.items.get(left) else break).total
+                let l = (&.items[left]).total
                 if l < best { least = left; best = l }
             }
             if right < .items.len {
-                let r = (.items.get(right) else break).total
+                let r = (&.items[right]).total
                 if r < best { least = right }
             }
             break if least == at
@@ -87,8 +87,8 @@ impl Grid {
             came.push(-1)
             done.push(false)
         }
-        let start = (sk as usize) * .width + si as usize
-        let goal = (gk as usize) * .width + gi as usize
+        let start = sk as usize * .width + si as usize
+        let goal = gk as usize * .width + gi as usize
         *(cost.get_mut(start)?) = 0.0
         let mut open = Heap::new()
         open.push(Entry { total: 0.0, node: start })
@@ -107,7 +107,7 @@ impl Grid {
                     continue if !.can_go(i, k, di, dk)
                     let ni = i + di
                     let nk = k + dk
-                    let next = (nk as usize) * .width + ni as usize
+                    let next = nk as usize * .width + ni as usize
                     continue if *(done.get(next)?)
                     let flat = if di != 0 && dk != 0 { 1.4142135 } else { 1.0 }
                     let climb = (.height(ni, nk) - .height(i, k)).abs()
@@ -131,7 +131,7 @@ impl Grid {
             let i = (at as usize % width) as i32
             let k = (at as usize / width) as i32
             backwards.push(.centre(i, k))
-            at = *(came.get(at as usize)?)
+            at = *(came.get(at)?)
         }
         let mut forwards: List<Vec3> = List::with_capacity(backwards.len)
         let mut n = backwards.len
@@ -151,11 +151,11 @@ impl Grid {
             // The farthest place on the way that can be seen from here.
             let mut far = from
             for n in from..way.len {
-                let p = way.get(n) else break
+                let p = &way[n]
                 if .sees(at, *p) { far = n }
             }
             let p = way.get(far) else break
-            if far + 1 >= way.len && .sees(at, goal) { break }
+            break if far + 1 >= way.len && .sees(at, goal)
             out.push(*p)
             at = *p
             from = far + 1
@@ -202,9 +202,9 @@ impl Follower {
     /// The way to go from `at` (a direction in the plane, length 1, or 0 if it has got there), taking the next place of the path when it is within `REACHED` of the one it has.
     pub fn heading(&mut self, at: Vec3) -> Vec3 {
         while .next < .way.len {
-            let p = .way.get(.next) else break
+            let p = &.way[.next]
             let off = vec3(p.x - at.x, 0.0, p.z - at.z)
-            if off.length > REACHED || (.next + 1 == .way.len && off.length > 0.1) { return off.normalized }
+            if off.length > REACHED || .next + 1 == .way.len && off.length > 0.1 { return off.normalized }
             .next += 1
         }
         vec3(0.0, 0.0, 0.0)
