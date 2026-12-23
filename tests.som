@@ -1,4 +1,4 @@
-// `som test packages/nav` runs these.
+// `som test` runs these.
 
 /// A flat grid of 20 by 12 cells of a metre, for an agent of a metre (so a cell is a cell), the first cell at the origin.
 fn plain() -> Grid {
