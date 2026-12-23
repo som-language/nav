@@ -204,7 +204,7 @@ impl Follower {
         while .next < .way.len {
             let p = &.way[.next]
             let off = vec3(p.x - at.x, 0.0, p.z - at.z)
-            if off.length > REACHED || .next + 1 == .way.len && off.length > 0.1 { return off.normalized }
+            return off.normalized if off.length > REACHED || .next + 1 == .way.len && off.length > 0.1
             .next += 1
         }
         vec3(0.0, 0.0, 0.0)
