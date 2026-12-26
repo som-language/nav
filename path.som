@@ -13,7 +13,7 @@ struct Heap {
 }
 
 impl Heap {
-    fn new() -> Heap = Heap { items: List::empty() }
+    fn new() -> Self = Self { items: List::empty() }
 
     fn push(&mut self, entry: Entry) {
         .items.push(entry)
@@ -176,7 +176,7 @@ pub struct Follower {
 
 impl Follower {
     /// A follower with nowhere to go.
-    pub fn idle() -> Follower = Follower { way: List::empty(), next: 0 }
+    pub fn idle() -> Self = Self { way: List::empty(), next: 0 }
 
     /// Starts on `way`, from its first place.
     pub fn go(&mut self, way: List<Vec3>) {

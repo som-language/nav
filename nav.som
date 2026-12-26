@@ -30,7 +30,7 @@ pub struct Agent {
 
 impl Agent {
     /// A person: 0.35 metres wide each way, 1.8 tall, climbing 0.4.
-    pub fn person() -> Agent = Agent { radius: 0.35, height: 1.8, step: 0.4 }
+    pub fn person() -> Self = Self { radius: 0.35, height: 1.8, step: 0.4 }
 }
 
 /// How high above the highest floor wanted a cell's floor is looked for from, in metres: the highest thing an agent is to stand on.
@@ -54,7 +54,7 @@ pub struct Grid {
 
 impl Grid {
     /// The grid of `terrain` between the corners `low` and `high` (their y is not used) for `agent`, in cells of half the agent's width, so that one fits in a gap that is just its size.
-    pub fn build<T: Terrain>(terrain: &T, low: Vec3, high: Vec3, agent: Agent) -> Grid {
+    pub fn build<T is Terrain>(terrain: &T, low: Vec3, high: Vec3, agent: Agent) -> Self {
         let cell = agent.radius
         let width = (((high.x - low.x) / cell).ceil() as usize).max(1)
         let depth = (((high.z - low.z) / cell).ceil() as usize).max(1)
@@ -74,18 +74,18 @@ impl Grid {
                 }
             }
         }
-        Grid { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
+        Self { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
     }
 
     /// A grid with every cell open at height 0, for trying things out.
-    pub fn flat(low: Vec3, width: usize, depth: usize, cell: f32, agent: Agent) -> Grid {
+    pub fn flat(low: Vec3, width: usize, depth: usize, cell: f32, agent: Agent) -> Self {
         let mut heights: List<f32> = List::with_capacity(width * depth)
         let mut open: List<bool> = List::with_capacity(width * depth)
         for _ in 0..width * depth {
             heights.push(0.0)
             open.push(true)
         }
-        Grid { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
+        Self { agent, min_x: low.x, min_z: low.z, cell, width, depth, heights, open }
     }
 
     /// Closes the cell `i`, `k` (to put a wall in a grid made flat).
